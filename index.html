@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LINE定型文ランチャー</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f3f4f6;
+            touch-action: manipulation; /* ダブルタップズーム防止 */
+        }
+        .line-bg {
+            background-color: #06C755;
+        }
+        .line-text {
+            color: #06C755;
+        }
+        .btn-press {
+            transition: transform 0.1s, opacity 0.2s;
+        }
+        .btn-press:active {
+            transform: scale(0.98);
+            opacity: 0.9;
+        }
+        /* モーダルアニメーション */
+        .modal {
+            transition: opacity 0.25s ease;
+        }
+        body.modal-active {
+            overflow-y: hidden;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col max-w-md mx-auto bg-gray-50 shadow-2xl overflow-hidden">
+
+    <!-- Header -->
+    <header class="line-bg text-white p-4 sticky top-0 z-10 shadow-md">
+        <div class="flex justify-between items-center">
+            <h1 class="text-lg font-bold flex items-center gap-2">
+                <i class="fa-brands fa-line text-2xl"></i> Quick Sender
+            </h1>
+            <button onclick="toggleEditMode()" id="editToggleBtn" class="text-xs bg-white/20 px-3 py-1 rounded-full hover:bg-white/30 transition">
+                <i class="fa-solid fa-gear"></i> 設定
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-4 overflow-y-auto">
+        
+        <!-- Explanation -->
+        <div class="bg-blue-50 text-blue-800 p-3 rounded-lg text-sm mb-4 border border-blue-200">
+            <p><i class="fa-solid fa-circle-info mr-1"></i> ボタンを押すとLINEが起動します。送信先を選択して送信してください。</p>
+        </div>
+
+        <!-- Buttons Grid -->
+        <div id="buttonsContainer" class="grid grid-cols-1 gap-3">
+            <!-- Buttons will be injected here by JS -->
+        </div>
+
+        <!-- Add Button (Visible in Edit Mode) -->
+        <div id="addButtonContainer" class="mt-4 hidden">
+            <button onclick="openModal()" class="w-full py-3 border-2 border-dashed border-gray-300 text-gray-500 rounded-xl hover:bg-gray-100 transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-plus"></i> 新しい定型文を追加
+            </button>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="p-4 text-center text-gray-400 text-xs">
+        <p>Data is saved locally in your browser.</p>
+    </footer>
+
+    <!-- Modal for Adding/Editing -->
+    <div id="modal" class="modal opacity-0 pointer-events-none fixed w-full h-full top-0 left-0 flex items-center justify-center z-50">
+        <div class="modal-overlay absolute w-full h-full bg-gray-900 opacity-50" onclick="closeModal()"></div>
+        
+        <div class="modal-container bg-white w-11/12 max-w-md mx-auto rounded-2xl shadow-lg z-50 overflow-y-auto p-6 transform transition-all">
+            <div class="flex justify-between items-center pb-3">
+                <p class="text-lg font-bold text-gray-700">ボタン設定</p>
+                <button onclick="closeModal()" class="text-gray-500 hover:text-gray-700">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="my-4 space-y-4">
+                <div>
+                    <label class="block text-gray-700 text-sm font-bold mb-2">ボタンのタイトル</label>
+                    <input type="text" id="inputTitle" placeholder="例: 今から帰る" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 transition">
+                </div>
+                <div>
+                    <label class="block text-gray-700 text-sm font-bold mb-2">送信するメッセージ</label>
+                    <textarea id="inputMessage" rows="3" placeholder="例: 今仕事終わったよ！これから帰ります🚃" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 transition"></textarea>
+                </div>
+                <div>
+                    <label class="block text-gray-700 text-sm font-bold mb-2">アイコン</label>
+                    <div class="flex gap-2 overflow-x-auto pb-2" id="iconSelector">
+                        <!-- Icons injected by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button id="deleteBtn" onclick="deleteCurrentItem()" class="hidden px-4 py-2 bg-red-100 text-red-500 rounded-lg hover:bg-red-200 transition text-sm font-bold">削除</button>
+                <button onclick="saveItem()" class="px-6 py-2 line-bg text-white rounded-lg hover:opacity-90 transition shadow-md font-bold">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        const DEFAULT_ITEMS = [
+            { id: '1', title: '今から帰る', message: '今から帰ります！🏠', icon: 'fa-person-walking' },
+            { id: '2', title: '遅れます', message: '少し遅れそうです💦 申し訳ない！', icon: 'fa-clock' },
+            { id: '3', title: '電話できますか？', message: '今、電話しても大丈夫ですか？📞', icon: 'fa-phone' },
+            { id: '4', title: 'OK', message: '了解です！👍', icon: 'fa-check' }
+        ];
+
+        let items = [];
+        let isEditMode = false;
+        let currentEditId = null;
+        let selectedIcon = 'fa-comment';
+
+        const ICONS = [
+            'fa-comment', 'fa-person-walking', 'fa-house', 'fa-train', 
+            'fa-car', 'fa-clock', 'fa-phone', 'fa-heart', 
+            'fa-check', 'fa-xmark', 'fa-beer-mug-empty', 'fa-utensils'
+        ];
+
+        // --- Initialization ---
+        window.onload = () => {
+            loadItems();
+            renderButtons();
+            renderIconSelector();
+        };
+
+        // --- Core Functions ---
+        function loadItems() {
+            const stored = localStorage.getItem('lineLauncherItems');
+            if (stored) {
+                items = JSON.parse(stored);
+            } else {
+                items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+            }
+        }
+
+        function saveItemsToStorage() {
+            localStorage.setItem('lineLauncherItems', JSON.stringify(items));
+        }
+
+        function sendLineMessage(message) {
+            // Encode the message for URL
+            const encodedMsg = encodeURIComponent(message);
+            // Universal Link for LINE (Works on iOS/Android/Desktop)
+            const url = `https://line.me/R/msg/text/?${encodedMsg}`;
+            
+            // Try to open
+            window.location.href = url;
+        }
+
+        // --- Rendering ---
+        function renderButtons() {
+            const container = document.getElementById('buttonsContainer');
+            container.innerHTML = '';
+
+            items.forEach(item => {
+                const btn = document.createElement('div');
+                btn.className = `relative bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between btn-press cursor-pointer group`;
+                
+                // Content
+                const contentHtml = `
+                    <div class="flex items-center gap-4 flex-1">
+                        <div class="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600 text-xl shrink-0">
+                            <i class="fa-solid ${item.icon}"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <h3 class="font-bold text-gray-800 truncate">${escapeHtml(item.title)}</h3>
+                            <p class="text-xs text-gray-400 truncate">${escapeHtml(item.message)}</p>
+                        </div>
+                    </div>
+                    <div class="text-gray-300">
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </div>
+                `;
+
+                btn.innerHTML = contentHtml;
+
+                // Click Handler
+                btn.onclick = () => {
+                    if (isEditMode) {
+                        openModal(item.id);
+                    } else {
+                        sendLineMessage(item.message);
+                    }
+                };
+
+                // Edit Indicator
+                if (isEditMode) {
+                    const editBadge = document.createElement('div');
+                    editBadge.className = 'absolute -top-2 -right-2 bg-gray-700 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs shadow-md animate-bounce';
+                    editBadge.innerHTML = '<i class="fa-solid fa-pen"></i>';
+                    btn.appendChild(editBadge);
+                    btn.classList.add('ring-2', 'ring-gray-200');
+                }
+
+                container.appendChild(btn);
+            });
+        }
+
+        function renderIconSelector() {
+            const container = document.getElementById('iconSelector');
+            container.innerHTML = '';
+            
+            ICONS.forEach(iconClass => {
+                const btn = document.createElement('button');
+                btn.className = `w-10 h-10 rounded-full flex items-center justify-center border transition ${selectedIcon === iconClass ? 'bg-green-500 text-white border-green-600' : 'bg-white text-gray-500 border-gray-200'}`;
+                btn.innerHTML = `<i class="fa-solid ${iconClass}"></i>`;
+                btn.onclick = () => {
+                    selectedIcon = iconClass;
+                    renderIconSelector();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // --- Modal & Edit Logic ---
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            const btn = document.getElementById('editToggleBtn');
+            const addBtn = document.getElementById('addButtonContainer');
+            
+            if (isEditMode) {
+                btn.innerHTML = '<i class="fa-solid fa-check"></i> 完了';
+                btn.classList.add('bg-green-600', 'text-white');
+                btn.classList.remove('bg-white/20');
+                addBtn.classList.remove('hidden');
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-gear"></i> 設定';
+                btn.classList.remove('bg-green-600', 'text-white');
+                btn.classList.add('bg-white/20');
+                addBtn.classList.add('hidden');
+            }
+            renderButtons();
+        }
+
+        function openModal(id = null) {
+            currentEditId = id;
+            const modal = document.getElementById('modal');
+            const deleteBtn = document.getElementById('deleteBtn');
+            const titleInput = document.getElementById('inputTitle');
+            const msgInput = document.getElementById('inputMessage');
+
+            modal.classList.remove('opacity-0', 'pointer-events-none');
+            document.body.classList.add('modal-active');
+
+            if (id) {
+                // Edit existing
+                const item = items.find(i => i.id === id);
+                titleInput.value = item.title;
+                msgInput.value = item.message;
+                selectedIcon = item.icon;
+                deleteBtn.classList.remove('hidden');
+            } else {
+                // New
+                titleInput.value = '';
+                msgInput.value = '';
+                selectedIcon = 'fa-comment';
+                deleteBtn.classList.add('hidden');
+            }
+            renderIconSelector();
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('modal');
+            modal.classList.add('opacity-0', 'pointer-events-none');
+            document.body.classList.remove('modal-active');
+            currentEditId = null;
+        }
+
+        function saveItem() {
+            const title = document.getElementById('inputTitle').value.trim();
+            const message = document.getElementById('inputMessage').value.trim();
+
+            if (!title || !message) {
+                alert('タイトルとメッセージを入力してください');
+                return;
+            }
+
+            if (currentEditId) {
+                // Update
+                const index = items.findIndex(i => i.id === currentEditId);
+                if (index !== -1) {
+                    items[index] = { id: currentEditId, title, message, icon: selectedIcon };
+                }
+            } else {
+                // Create
+                const newId = Date.now().toString();
+                items.push({ id: newId, title, message, icon: selectedIcon });
+            }
+
+            saveItemsToStorage();
+            closeModal();
+            renderButtons();
+        }
+
+        function deleteCurrentItem() {
+            if (!currentEditId) return;
+            if (confirm('このボタンを削除しますか？')) {
+                items = items.filter(i => i.id !== currentEditId);
+                saveItemsToStorage();
+                closeModal();
+                renderButtons();
+            }
+        }
+
+        // --- Utility ---
+        function escapeHtml(unsafe) {
+            return unsafe
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
